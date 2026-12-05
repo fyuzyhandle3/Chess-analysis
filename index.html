@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Досье шахматиста</title>
+<script>
+  // set the theme before first paint so there is no flash
+  document.documentElement.dataset.theme = localStorage.getItem('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,600&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/chessground@9.2.1/assets/chessground.base.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/chessground@9.2.1/assets/chessground.cburnett.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="mark" href="#"><span data-t="brand">Досье</span><small data-t="sub">шахматиста</small></a>
+  <form id="search" role="search">
+    <input id="q" data-t-ph="ph" data-t-aria="searchAria" autocomplete="off" spellcheck="false" required>
+    <button data-t="open">Открыть</button>
+  </form>
+  <div class="tools">
+    <button id="theme" class="ghost"></button>
+    <button id="lang" class="ghost"></button>
+  </div>
+</header>
+
+<main>
+  <p id="status" aria-live="polite"></p>
+
+  <section id="empty">
+    <h1 data-t="heroH"></h1>
+    <p data-t="heroP"></p>
+  </section>
+
+  <article id="dossier" hidden>
+    <div id="profile" class="profile"></div>
+    <div id="ratings" class="ratings"></div>
+
+    <nav id="filter" class="filter"></nav>
+
+    <div class="grid">
+      <section><h2 data-t="hResults"></h2><div id="overview"></div></section>
+      <section><h2 data-t="hStyle"></h2><div id="style"></div></section>
+      <section class="wide"><h2 data-t="hRating"></h2><div id="rating"></div></section>
+      <section><h2 data-t="hEndings"></h2><div id="endings"></div></section>
+      <section><h2 data-t="hH2H"></h2><div id="h2h"></div></section>
+      <section><h2 data-t="hOpW"></h2><div id="op-w"></div></section>
+      <section><h2 data-t="hOpB"></h2><div id="op-b"></div></section>
+      <section class="wide"><h2 data-t="hGames"></h2><div id="games"></div></section>
+    </div>
+  </article>
+</main>
+
+<footer class="foot">
+  <span data-t="footNote"></span>
+  <a href="https://github.com/nmrugg/stockfish.js" target="_blank" rel="noopener">Stockfish.js (GPLv3)</a>
+</footer>
+
+<dialog id="an" aria-labelledby="an-title">
+  <div class="an-head">
+    <h3 id="an-title"></h3>
+    <button id="an-close" class="ghost" data-t="close"></button>
+  </div>
+  <div class="an-body">
+    <div class="evalbar" aria-hidden="true"><div id="eb"></div></div>
+    <div id="cg" class="board" data-t-aria="boardAria"></div>
+    <div class="an-side">
+      <p id="an-info" aria-live="polite"></p>
+      <svg id="an-graph" viewBox="0 0 300 70" preserveAspectRatio="none" role="img" data-t-aria="graphAria"></svg>
+      <div id="an-sum"></div>
+      <div id="an-moves"></div>
+      <p class="hint" data-t="hint"></p>
+    </div>
+  </div>
+</dialog>
+
+<script>
+  // Opened by double-click: browsers block modules and the engine on file://, so the page would silently do nothing.
+  if (location.protocol === 'file:') document.getElementById('status').innerHTML =
+    'Сайт открыт как файл, так он не работает. Запусти <b>start.bat</b> в папке проекта.<br>' +
+    'Opened as a file, so it cannot work. Run <b>start.bat</b> in the project folder.';
+</script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
