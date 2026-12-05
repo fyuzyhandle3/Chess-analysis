@@ -54,10 +54,6 @@ export function aggression(pairs) {
   return v.length ? Math.round(50 + 50 * Math.tanh(1.5 * v.reduce((s, x) => s + x, 0) / v.length)) : 50;
 }
 
-// loss in centipawns for the side that moved
-const classify = loss => loss >= 300 ? 'blunder' : loss >= 100 ? 'mistake' : loss >= 50 ? 'inaccuracy' : '';
-const MARK = { blunder: '??', mistake: '?', inaccuracy: '?!' };
-
 const throwsKey = (f, k) => { try { f(); } catch (e) { return e.message === k; } return false; };
 console.assert(parseNick(' TheLegendBulldog ') === 'thelegendbulldog' && parseNick('@hikaru') === 'hikaru'
   && parseNick('https://www.chess.com/member/TheLegendBulldog') === 'thelegendbulldog'
@@ -69,7 +65,6 @@ console.assert(movetext('[Event "x"]\n\n1. e4 {[%clk 0:03:00]} 1... e5 2. Qh5 Nc
 console.assert(openingName('https://www.chess.com/openings/Sicilian-Defense-Old-Sicilian-3.d4') === 'Sicilian Defense', 'opening');
 console.assert(openingName('https://www.chess.com/openings/Caro-Kann-Defense') === 'Caro Kann Defense', 'opening2');
 console.assert(aggression([[5, 5], [10, 10]]) === 50 && aggression([[20, 5]]) > 60 && aggression([[5, 20]]) < 40, 'aggression');
-console.assert(classify(350) === 'blunder' && classify(120) === 'mistake' && classify(60) === 'inaccuracy' && classify(10) === '', 'classify');
 
 // ---------- data ----------
 
@@ -327,99 +322,190 @@ function renderGames(S) {
 
 // Stockfish 17.1 lite, single-threaded: needs no COOP/COEP headers. Finds its .wasm next to the .js.
 const engine = new Worker('engine/stockfish-17.1-lite-single-03e3232.js');
+engine.postMessage('setoption name MultiPV value 3');
 let queue = Promise.resolve();
-// Score from White's view, clamped to ±1000 (mate = ±1000). Queued so two searches never share the worker.
-const analyse = (fen, depth = 16) => queue = queue.then(() => new Promise(resolve => {
-  let score = 0;
+const clampCp = v => Math.max(-1000, Math.min(1000, v));
+// Top-3 lines from White's view. score is clamped cp (mate = ±1000); mate keeps "mate in N" for display.
+// Queued so two searches never share the worker.
+const analyse = (fen, depth = 15) => queue = queue.then(() => new Promise(resolve => {
+  const sign = fen.split(' ')[1] === 'w' ? 1 : -1, lines = [];
+  let last = 0;
   engine.onmessage = ({ data }) => {
-    const m = data.match(/score (cp|mate) (-?\d+)/);
-    if (m) score = m[1] === 'cp' ? Math.max(-1000, Math.min(1000, +m[2])) : (+m[2] > 0 ? 1000 : -1000);
-    if (data.startsWith('bestmove')) resolve({ score: fen.split(' ')[1] === 'w' ? score : -score, best: data.split(' ')[1] });
+    const s = data.match(/score (cp|mate) (-?\d+)/);
+    if (s) last = s[1] === 'cp' ? clampCp(+s[2]) : (+s[2] > 0 ? 1000 : -1000);
+    const m = data.match(/ multipv (\d+) .*?score (cp|mate) (-?\d+).*? pv (.+)/);
+    if (m && !/bound/.test(data)) lines[m[1] - 1] = {
+      score: sign * (m[2] === 'cp' ? clampCp(+m[3]) : (+m[3] > 0 ? 1000 : -1000)),
+      mate: m[2] === 'mate' ? sign * +m[3] : undefined,
+      pv: m[4].trim().split(' ').slice(0, 8),
+    };
+    if (data.startsWith('bestmove')) {
+      const ls = lines.filter(Boolean);
+      resolve({ score: ls[0]?.score ?? sign * last, lines: ls }); // no lines = game over (mate 0 / stalemate)
+    }
   };
   engine.postMessage('position fen ' + fen);
   engine.postMessage('go depth ' + depth);
 }));
 
-let A = null, cur = 0, token = 0, cg = null;
+// Win chance in % for White from a White-view centipawn score (lichess formula).
+export const winPct = cp => 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cp)) - 1);
+// Per-move accuracy from the drop in the mover's win chance (lichess formula).
+export const moveAcc = drop => Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * Math.max(0, drop)) - 3.1669));
+console.assert(winPct(0) === 50 && winPct(1000) > 95 && winPct(-1000) < 5 && moveAcc(0) > 99 && moveAcc(30) < 30, 'winPct/moveAcc');
 
-function uciToSan(fen, uci) {
-  try { return new Chess(fen).move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }).san; }
-  catch { return null; }
+const CLS = ['best', 'good', 'inaccuracy', 'mistake', 'blunder'];
+const ICON = { best: '★', good: '✓', inaccuracy: '?!', mistake: '?', blunder: '??' };
+let A = null, cur = 0, token = 0, cg = null, pick = -1;
+
+const uciOf = m => m.from + m.to + (m.promotion || '');
+function pvToSan(fen, pv) {
+  const c = new Chess(fen), out = [];
+  for (const u of pv) {
+    try { out.push(c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }).san); } catch { break; }
+  }
+  return out;
 }
-// move i goes fens[i] -> fens[i+1]; even i = White (standard start only)
-function tag(i) {
-  const a = A.evals[i], b = A.evals[i + 1];
-  return a && b ? classify(i % 2 === 0 ? a.score - b.score : b.score - a.score) : '';
+const evalTxt = l => l.mate !== undefined ? (l.mate > 0 ? '+M' : '−M') + Math.abs(l.mate)
+  : Math.abs(l.score) >= 1000 ? (l.score > 0 ? '+M' : '−M') : (l.score > 0 ? '+' : l.score < 0 ? '−' : '') + Math.abs(l.score / 100).toFixed(1);
+
+// Verdict for move k (fens[k] -> fens[k+1]); even k = White (standard start only).
+function judge(k) {
+  const a = A.evals[k], b = A.evals[k + 1];
+  if (!a || !b) return null;
+  const white = k % 2 === 0, w0 = winPct(a.score), w1 = winPct(b.score);
+  const before = white ? w0 : 100 - w0, after = white ? w1 : 100 - w1, drop = before - after;
+  const cls = a.lines[0]?.pv[0] === uciOf(A.hist[k]) ? 'best'
+    : drop >= 15 ? 'blunder' : drop >= 10 ? 'mistake' : drop >= 5 ? 'inaccuracy' : 'good';
+  return { cls, before, after, acc: moveAcc(drop), white };
 }
-const evalTxt = s => Math.abs(s) >= 1000 ? t(s > 0 ? 'mateW' : 'mateB') : (s > 0 ? '+' : s < 0 ? '−' : '') + Math.abs(s / 100).toFixed(1);
+const badge = (cls, big) => `<span class="badge c-${cls}${big ? ' big' : ''}" title="${t('cls')[cls]}">${ICON[cls]}</span>`;
 
 async function openGame(d) {
   const tk = ++token;
   const c = new Chess(); c.loadPgn(d.g.pgn);
   const hist = c.history({ verbose: true }), r = new Chess(), fens = [r.fen()];
   hist.forEach(m => { r.move(m.san); fens.push(r.fen()); });
-  const key = 'an17:' + d.g.url; // bump the prefix when the engine changes so stale evals aren't reused
+  const key = 'an3:' + d.g.url; // bump the prefix when the engine or eval format changes
   A = { d, hist, fens, evals: JSON.parse(localStorage.getItem(key) || '[]') };
-  $('#an-title').textContent = `${d.g.white.username} – ${d.g.black.username} · ${t('tc')[d.time]} · ${date(d.end)}`;
+  $('#an-title').innerHTML = titleHtml();
   $('.evalbar').classList.toggle('flip', !d.white);
   $('#an').showModal();
   cg ||= Chessground($('#cg'), { viewOnly: true, coordinates: true, animation: { duration: 160 } });
   show(0);
   for (let i = 0; i < fens.length; i++) {
     if (A.evals[i]) continue;
-    $('#an-sum').textContent = t('thinking', i + 1, fens.length);
     const e = await analyse(fens[i]);
     if (tk !== token) return; // user opened another game or closed the dialog
     A.evals[i] = e;
-    show(cur);
+    show(cur, true);
   }
   try { localStorage.setItem(key, JSON.stringify(A.evals)); } catch { /* storage full: analysis just won't be cached */ }
   show(cur);
 }
 
-function show(i) {
+const titleHtml = () => { const g = A.d.g;
+  return `${esc(g.white.username)} <span class="small">${g.white.rating}</span> – ${esc(g.black.username)} <span class="small">${g.black.rating}</span>
+    <span class="small">· ${t('tc')[A.d.time]} · ${date(A.d.end)}</span>`; };
+
+function show(i, quiet) {
+  if (!quiet) pick = -1;
   cur = Math.max(0, Math.min(A.fens.length - 1, i));
-  const fen = A.fens[cur], e = A.evals[cur], m = A.hist[cur - 1];
-  const best = e && e.best !== '(none)' ? e.best : null;
-  cg.set({
-    fen: fen.split(' ')[0], orientation: A.d.white ? 'white' : 'black', lastMove: m ? [m.from, m.to] : undefined,
-    drawable: { autoShapes: best ? [{ orig: best.slice(0, 2), dest: best.slice(2, 4), brush: 'green' }] : [] },
-  });
-  $('#eb').style.height = e ? `${50 + Math.max(-500, Math.min(500, e.score)) / 10}%` : '50%';
+  const fen = A.fens[cur], e = A.evals[cur], m = A.hist[cur - 1], j = cur ? judge(cur - 1) : null;
+  const done = A.evals.filter(Boolean).length;
 
-  const tg = cur ? tag(cur - 1) : '';
-  const prevBest = tg && A.evals[cur - 1].best;
-  $('#an-info').innerHTML = [
-    cur ? `<b>${Math.ceil(cur / 2)}${cur % 2 ? '.' : '…'} ${esc(m.san)}</b>` : `<b>${t('start')}</b>`,
-    e ? `${t('evalW')} ${evalTxt(e.score)}` : t('calc'),
-    tg ? `<span class="${tg}">${t('cls')[tg]}</span>, ${t('betterWas')} ${esc(uciToSan(A.fens[cur - 1], prevBest) || prevBest)}` : '',
-    best ? t('bestNow', esc(uciToSan(fen, best) || best)) : '',
-  ].filter(Boolean).join(' · ');
+  // board: played move highlighted, green arrow = what should have been played, blue = picked line
+  const shapes = [];
+  const prevBest = cur && A.evals[cur - 1]?.lines[0]?.pv[0];
+  if (j && j.cls !== 'best' && j.cls !== 'good' && prevBest) shapes.push({ orig: prevBest.slice(0, 2), dest: prevBest.slice(2, 4), brush: 'green' });
+  const pl = pick >= 0 && e?.lines[pick];
+  if (pl) shapes.push({ orig: pl.pv[0].slice(0, 2), dest: pl.pv[0].slice(2, 4), brush: 'blue' });
+  cg.set({ fen: fen.split(' ')[0], orientation: A.d.white ? 'white' : 'black', lastMove: m ? [m.from, m.to] : undefined,
+    drawable: { autoShapes: shapes } });
 
-  $('#an-moves').innerHTML = A.hist.map((h, k) => { const c = tag(k);
-    return `${k % 2 ? '' : `<b>${k / 2 + 1}.</b>`}<button data-i="${k + 1}" class="${c} ${cur === k + 1 ? 'cur' : ''}">${esc(h.san)}${MARK[c] || ''}</button>`; }).join('');
-  $('#an-moves .cur')?.scrollIntoView({ block: 'nearest' });
-
-  if (A.evals.length === A.fens.length && A.evals.every(Boolean)) {
-    const cls = t('cls');
-    const side = s => { const ks = A.hist.map((_, k) => k).filter(k => k % 2 === s);
-      const loss = ks.map(k => Math.max(0, s ? A.evals[k + 1].score - A.evals[k].score : A.evals[k].score - A.evals[k + 1].score));
-      return t('avgLoss', Math.round(loss.reduce((a, b) => a + b, 0) / (loss.length || 1))) + ' · ' +
-        Object.keys(cls).map(c => `${cls[c]}: ${ks.filter(k => tag(k) === c).length}`).join(', '); };
-    $('#an-sum').innerHTML = `<div><b>${t('white')}</b> — ${side(0)}</div><div><b>${t('black')}</b> — ${side(1)}</div>`;
+  // quality icon on the destination square
+  const icon = $('#sq-icon');
+  icon.hidden = !j;
+  if (j) {
+    const f = m.to.charCodeAt(0) - 97, rk = +m.to[1], w = A.d.white;
+    icon.className = `sq-icon c-${j.cls}`;
+    icon.textContent = ICON[j.cls];
+    icon.style.left = `calc(${(w ? f + 1 : 8 - f) * 12.5}% - 14px)`;
+    icon.style.top = `calc(${(w ? 8 - rk : rk - 1) * 12.5}% - 8px)`;
   }
+
+  // eval bar
+  $('#eb').style.height = e ? `${winPct(e.score)}%` : '50%';
+  $('#eb-txt').textContent = e ? evalTxt(e.lines[0] || e) : '';
+
+  // summary: accuracy + counts per class, or progress while the engine works
+  if (done < A.fens.length) {
+    $('#an-sum').innerHTML = `<div class="progress-label">${t('analysing', done, A.fens.length)}</div>
+      <div class="progress"><i style="width:${100 * done / A.fens.length}%"></i></div>`;
+  } else {
+    const js = A.hist.map((_, k) => judge(k));
+    const side = s => js.filter(x => x.white === !s);
+    const acc = s => { const l = side(s); return l.length ? Math.round(l.reduce((a, x) => a + x.acc, 0) / l.length) : '—'; };
+    const g = A.d.g;
+    $('#an-sum').innerHTML = `<table class="sum"><thead><tr><th></th>
+      <th class="n"><span class="dot"></span> ${esc(g.white.username)}</th><th class="n"><span class="dot b"></span> ${esc(g.black.username)}</th></tr></thead><tbody>
+      <tr class="acc"><td>${t('accuracy')}</td><td class="n">${acc(0)}</td><td class="n">${acc(1)}</td></tr>
+      ${CLS.map(c => `<tr><td>${badge(c)} ${t('cls')[c]}</td>${[0, 1].map(s => `<td class="n">${side(s).filter(x => x.cls === c).length}</td>`).join('')}</tr>`).join('')}
+      </tbody></table>`;
+  }
+
+  // current move card in plain words
+  const side = cur % 2 ? 'w' : 'b'; // side that just moved
+  $('#an-move').innerHTML = !cur ? `<div class="mv-head"><b>${t('start')}</b></div><p class="small">${t('startHint')}</p>`
+    : `<div class="mv-head">${j ? badge(j.cls, true) : ''}<div><b>${Math.ceil(cur / 2)}${cur % 2 ? '.' : '…'} ${esc(m.san)}</b>
+         ${j ? `<span class="c-txt-${j.cls}">${t('cls')[j.cls]}</span>` : `<span class="small">${t('calc')}</span>`}</div></div>
+       ${j ? `<p>${t('explain')[j.cls]}</p>
+         <p class="small">${t('chance', t('sideGen')[side], Math.round(j.before), Math.round(j.after))}</p>
+         ${j.cls !== 'best' && j.cls !== 'good' && prevBest ? `<p>${t('better')} <b>${esc(pvToSan(A.fens[cur - 1], [prevBest])[0] || prevBest)}</b> <span class="small">${t('greenArrow')}</span></p>` : ''}` : ''}`;
+
+  // engine's top lines for the side to move now
+  const toMove = fen.split(' ')[1];
+  $('#an-lines').innerHTML = !e ? `<p class="small">${t('calc')}</p>`
+    : !e.lines.length ? `<p class="small">${t('gameOver')}</p>`
+    : `<p class="small">${t('toMove')[toMove]} · ${t('lineHint')}</p>` + e.lines.map((l, k) => {
+        const san = pvToSan(fen, l.pv);
+        return `<button class="line${k === pick ? ' on' : ''}" data-line="${k}"><span class="ev ${l.score >= 0 ? 'ev-w' : 'ev-b'}">${evalTxt(l)}</span>
+          <b>${esc(san[0] || l.pv[0])}</b> <span class="small">${esc(san.slice(1, 6).join(' '))}</span></button>`; }).join('');
+
+  // moves table
+  let rows = '';
+  for (let k = 0; k < A.hist.length; k += 2) {
+    const cell = n => { if (n >= A.hist.length) return '<td></td>'; const x = judge(n);
+      return `<td><button data-i="${n + 1}" class="mv${cur === n + 1 ? ' cur' : ''}">${x && x.cls !== 'good' ? badge(x.cls) : ''}${esc(A.hist[n].san)}</button></td>`; };
+    rows += `<tr><td class="small">${k / 2 + 1}.</td>${cell(k)}${cell(k + 1)}</tr>`;
+  }
+  $('#an-moves').innerHTML = `<table class="moves"><tbody>${rows}</tbody></table>`;
+  // scroll only the moves box; scrollIntoView would also scroll the dialog and push the board away
+  const box = $('#an-moves'), curBtn = box.querySelector('.cur');
+  if (!quiet && curBtn) box.scrollTop += curBtn.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight / 2;
   drawGraph();
 }
 
 function drawGraph() {
-  const n = A.fens.length, X = k => 300 * k / Math.max(1, n - 1), Y = s => 35 - Math.max(-500, Math.min(500, s)) / 500 * 33;
+  const n = A.fens.length, Wd = 600, H = 100, X = k => Wd * k / Math.max(1, n - 1), Y = s => H * (1 - winPct(s) / 100);
   const pts = A.evals.map((e, k) => e && [X(k), Y(e.score)]).filter(Boolean);
-  const area = pts.length ? `M0,35 ${pts.map(p => `L${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ')} L${pts[pts.length - 1][0]},35 Z` : '';
-  const marks = A.hist.map((_, k) => tag(k) && tag(k) !== 'inaccuracy' && A.evals[k + 1]
-    ? `<circle cx="${X(k + 1)}" cy="${Y(A.evals[k + 1].score)}" r="2.5" fill="${tag(k) === 'blunder' ? 'var(--loss)' : '#c46a1c'}"/>` : '').join('');
-  $('#an-graph').innerHTML = `<rect width="300" height="35" fill="#fff"/><rect y="35" width="300" height="35" fill="#cfc8b8"/>
-    <path d="${area}" fill="#fff" stroke="#1c1b18" stroke-width=".6"/>
-    <line x1="${X(cur)}" x2="${X(cur)}" y1="0" y2="70" stroke="var(--accent)" stroke-width="1"/>${marks}`;
+  const area = pts.length ? `M0,${H} ${pts.map(p => `L${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ')} L${pts[pts.length - 1][0]},${H} Z` : '';
+  const dots = A.hist.map((h, k) => { const j = judge(k);
+    return j && ['inaccuracy', 'mistake', 'blunder'].includes(j.cls)
+      ? `<circle cx="${X(k + 1)}" cy="${Y(A.evals[k + 1].score)}" r="4" class="f-${j.cls}"><title>${Math.ceil((k + 1) / 2)}. ${esc(h.san)} — ${t('cls')[j.cls]}</title></circle>` : ''; }).join('');
+  $('#an-graph').innerHTML = `<rect width="${Wd}" height="${H}" fill="#2b2f3a"/><path d="${area}" fill="#f4f5f8"/>
+    <line x1="0" x2="${Wd}" y1="${H / 2}" y2="${H / 2}" stroke="#8a90a0" stroke-dasharray="3 4" stroke-width=".8"/>
+    <line x1="${X(cur)}" x2="${X(cur)}" y1="0" y2="${H}" stroke="var(--accent)" stroke-width="2"/>${dots}`;
+}
+
+function nextMistake() {
+  for (let k = cur; k < A.hist.length; k++) {
+    const j = judge(k);
+    if (j && j.white === A.d.white && (j.cls === 'mistake' || j.cls === 'blunder')) return show(k + 1);
+  }
+  const btn = $('[data-nav="mistake"]');
+  btn.textContent = t('noMistakes');
+  setTimeout(() => btn.textContent = t('nextMistake'), 1500);
 }
 
 // ---------- language + theme ----------
@@ -433,7 +519,7 @@ function applyLang() {
   $('#lang').setAttribute('aria-label', t('otherLangAria'));
   applyTheme();
   if (D) renderAll(); else document.title = t('appTitle');
-  if (A && $('#an').open) { $('#an-title').textContent = `${A.d.g.white.username} – ${A.d.g.black.username} · ${t('tc')[A.d.time]} · ${date(A.d.end)}`; show(cur); }
+  if (A && $('#an').open) { $('#an-title').innerHTML = titleHtml(); show(cur); }
 }
 function applyTheme() {
   $('#theme').textContent = t(document.documentElement.dataset.theme === 'dark' ? 'toLight' : 'toDark');
@@ -459,7 +545,10 @@ document.addEventListener('click', e => {
   const url = e.target.dataset?.game;
   if (url) openGame(D.games.find(d => d.g.url === url));
 });
-$('#an-moves').onclick = e => e.target.dataset.i && show(+e.target.dataset.i);
+$('#an-moves').onclick = e => { const b = e.target.closest('[data-i]'); if (b) show(+b.dataset.i); };
+$('#an-lines').onclick = e => { const b = e.target.closest('[data-line]'); if (b) { pick = +b.dataset.line === pick ? -1 : +b.dataset.line; show(cur, true); } };
+const NAV = { first: () => show(0), prev: () => show(cur - 1), next: () => show(cur + 1), last: () => show(A.fens.length - 1), mistake: nextMistake };
+$('.an-nav').onclick = e => { const b = e.target.closest('[data-nav]'); if (b) NAV[b.dataset.nav](); };
 $('#an-graph').onclick = e => { const b = e.currentTarget.getBoundingClientRect(); show(Math.round((e.clientX - b.left) / b.width * (A.fens.length - 1))); };
 $('#an-close').onclick = () => $('#an').close();
 $('#an').onclose = () => token++;
@@ -467,6 +556,8 @@ document.addEventListener('keydown', e => {
   if (!$('#an').open) return;
   if (e.key === 'ArrowLeft') { e.preventDefault(); show(cur - 1); }
   if (e.key === 'ArrowRight') { e.preventDefault(); show(cur + 1); }
+  if (e.key === 'Home') { e.preventDefault(); show(0); }
+  if (e.key === 'End') { e.preventDefault(); show(A.fens.length - 1); }
 });
 
 applyLang();

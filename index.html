@@ -10,7 +10,7 @@
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Onest:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/chessground@9.2.1/assets/chessground.base.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/chessground@9.2.1/assets/chessground.cburnett.css">
 <link rel="stylesheet" href="style.css">
@@ -66,14 +66,29 @@
     <button id="an-close" class="ghost" data-t="close"></button>
   </div>
   <div class="an-body">
-    <div class="evalbar" aria-hidden="true"><div id="eb"></div></div>
-    <div id="cg" class="board" data-t-aria="boardAria"></div>
-    <div class="an-side">
-      <p id="an-info" aria-live="polite"></p>
-      <svg id="an-graph" viewBox="0 0 300 70" preserveAspectRatio="none" role="img" data-t-aria="graphAria"></svg>
-      <div id="an-sum"></div>
-      <div id="an-moves"></div>
+    <div class="an-left">
+      <div class="an-boardrow">
+        <div class="evalbar" aria-hidden="true"><div id="eb"></div><span id="eb-txt"></span></div>
+        <div class="board-wrap">
+          <div id="cg" class="board" data-t-aria="boardAria"></div>
+          <div id="sq-icon" class="sq-icon" hidden aria-hidden="true"></div>
+        </div>
+      </div>
+      <div class="an-nav">
+        <button class="ghost" data-nav="first" data-t-aria="navFirst">⏮</button>
+        <button class="ghost" data-nav="prev" data-t-aria="navPrev">◀</button>
+        <button class="ghost" data-nav="next" data-t-aria="navNext">▶</button>
+        <button class="ghost" data-nav="last" data-t-aria="navLast">⏭</button>
+        <button class="pill" data-nav="mistake" data-t="nextMistake"></button>
+      </div>
+      <svg id="an-graph" viewBox="0 0 600 100" preserveAspectRatio="none" role="img" data-t-aria="graphAria"></svg>
       <p class="hint" data-t="hint"></p>
+    </div>
+    <div class="an-right">
+      <div id="an-sum" class="sub"></div>
+      <div id="an-move" class="sub" aria-live="polite"></div>
+      <div class="sub"><h4 data-t="bestHere"></h4><div id="an-lines"></div></div>
+      <div class="sub"><h4 data-t="movesH"></h4><div id="an-moves"></div></div>
     </div>
   </div>
 </dialog>
