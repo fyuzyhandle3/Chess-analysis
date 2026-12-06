@@ -1,0 +1,7 @@
+The files in this folder are Stockfish 17.1 (lite, single-threaded) compiled to WebAssembly,
+taken unchanged from the npm package "stockfish" version 17.1.0.
+
+Stockfish is free software licensed under the GNU General Public License v3.
+License text: https://www.gnu.org/licenses/gpl-3.0.html
+Engine source: https://github.com/official-stockfish/Stockfish
+JavaScript/WebAssembly port and build sources: https://github.com/nmrugg/stockfish.js

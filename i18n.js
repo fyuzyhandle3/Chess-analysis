@@ -56,7 +56,6 @@ export const I18N = {
     gameOver: 'Партия окончена.', accuracy: 'Точность', bestHere: 'Лучшие ходы в позиции', movesH: 'Ходы',
     nextMistake: 'Следующая ошибка →', noMistakes: 'Больше ошибок нет',
     navFirst: 'В начало', navPrev: 'Назад', navNext: 'Вперёд', navLast: 'В конец',
-    footNote: 'Неофициальный сайт, не связан с Chess.com. Данные берутся из открытого API Chess.com. Движок:',
   },
   en: {
     locale: 'en-GB', brand: 'Dossier', sub: 'chess player', appTitle: 'Chess player dossier',
@@ -115,6 +114,5 @@ export const I18N = {
     gameOver: 'The game is over.', accuracy: 'Accuracy', bestHere: 'Best moves here', movesH: 'Moves',
     nextMistake: 'Next mistake →', noMistakes: 'No more mistakes',
     navFirst: 'To start', navPrev: 'Back', navNext: 'Forward', navLast: 'To end',
-    footNote: 'Unofficial site, not affiliated with Chess.com. Data comes from the public Chess.com API. Engine:',
   },
 };
