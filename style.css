@@ -63,6 +63,8 @@
 }
 
 * { box-sizing: border-box; }
+/* "hidden" must win over any display rule below (e.g. #empty is display:flex) */
+[hidden] { display: none !important; }
 body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink); font: 15px/1.5 var(--sans); font-variant-numeric: tabular-nums; }
 body::before {
   content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
