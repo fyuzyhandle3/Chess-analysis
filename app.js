@@ -102,6 +102,7 @@ let D = null, TC = 'all';
 
 async function load(raw) {
   raw = decodeURIComponent(raw);
+  document.body.classList.toggle('landing', !raw.trim()); // landing has its own big search, so the header one hides
   if (!raw.trim()) { D = null; $('#dossier').hidden = true; $('#empty').hidden = false; document.title = t('appTitle'); return; }
   try {
     const nick = parseNick(raw);
@@ -534,9 +535,9 @@ $('#theme').onclick = () => {
 
 // ---------- events ----------
 
-$('#search').onsubmit = e => {
+$('#search').onsubmit = $('#hero-search').onsubmit = e => {
   e.preventDefault();
-  try { location.hash = encodeURIComponent(parseNick($('#q').value)); }
+  try { location.hash = encodeURIComponent(parseNick(e.target.querySelector('input').value)); }
   catch (err) { status(t('err', t(err.message))); }
 };
 addEventListener('hashchange', () => load(location.hash.slice(1)));
