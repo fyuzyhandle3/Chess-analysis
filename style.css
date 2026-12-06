@@ -285,3 +285,65 @@ dialog::backdrop { background: rgba(0, 0, 0, .5); -webkit-backdrop-filter: blur(
   #empty h1 { font-size: 40px; }
   .hero-search button { padding: 0 16px; }
 }
+
+/* ---------- phones ---------- */
+#games, #h2h, #op-w, #op-b { overflow-x: auto; } /* a wide table scrolls inside its card instead of widening the page */
+@media (max-width: 600px) {
+  /* header: logo + buttons on one line, search full width below (gone on the landing) */
+  .top { gap: 10px; padding: 10px 12px; }
+  .mark small { display: none; }
+  .tools { margin-left: auto; }
+  .tools .ghost { padding: 5px 10px; font-size: 12px; }
+  #search { order: 3; flex: 1 1 100%; }
+  #search input { width: auto; flex: 1; min-width: 0; }
+  body.landing #search { display: none; }
+
+  #empty { min-height: calc(100vh - 90px); padding: 24px 4px 48px; }
+  #empty h1 { font-size: 34px; }
+  #empty > p { font-size: 16px; }
+  .hero-search { margin-top: 24px; }
+  .hero-search input { font-size: 16px; padding: 10px 12px; } /* 16px stops iOS zooming into the field */
+  .features { margin-top: 36px; }
+
+  .profile { align-items: flex-start; gap: 14px; padding: 16px; }
+  .avatar { width: 64px; height: 64px; border-radius: 16px; }
+  .handle { font-size: 28px; }
+  .title { font-size: 11px; margin-right: 8px; }
+  .facts { gap: 2px 16px; }
+  .ratings { grid-template-columns: 1fr 1fr; }
+  .ratings > div { padding: 14px 16px; border-left: 0 !important; border-top: 1px solid var(--rule); }
+  .ratings > div:nth-child(-n+2) { border-top: 0; }
+  .ratings > div:nth-child(even) { border-left: 1px solid var(--rule) !important; }
+  .big { font-size: 32px; }
+
+  .grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .grid > section { padding: 4px 14px 16px; }
+  .row { grid-template-columns: 1fr auto; gap: 4px 10px; }
+  .row .wdl { grid-column: 1 / -1; order: 3; }
+  .bars div { grid-template-columns: 96px 1fr 76px; gap: 8px; font-size: 12px; }
+  .score .big { font-size: 48px; }
+  /* games table: keep date, opponent, result and the review button */
+  #games th:nth-child(2), #games td:nth-child(2), #games th:nth-child(5), #games td:nth-child(5),
+  #games th:nth-child(6), #games td:nth-child(6), #h2h th:nth-child(5), #h2h td:nth-child(5) { display: none; }
+  table { font-size: 13px; }
+  .h2h-form input { width: auto; flex: 1; min-width: 0; font-size: 16px; }
+
+  /* review fills the screen; the board takes the full width */
+  dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; border: 0; }
+  .an-head { padding: 10px 12px; }
+  .an-head h3 { font-size: 14px; }
+  .an-body { padding: 10px 12px 24px; gap: 12px; }
+  .an-left, .an-right { min-width: 0; width: 100%; }
+  .an-boardrow { gap: 6px; }
+  .evalbar { width: 12px; height: calc(100vw - 42px); border-radius: 6px; }
+  #eb-txt { display: none; }
+  .board-wrap { width: calc(100vw - 42px); height: calc(100vw - 42px); }
+  .sq-icon { width: 20px; height: 20px; font-size: 10px; }
+  .an-nav, #an-graph, .hint { margin-left: 0; }
+  #an-graph { width: 100%; height: 64px; }
+  .an-nav .ghost { flex: 1; padding: 8px 0; }
+  .an-nav .pill { flex: 2; }
+  .hint { display: none; }
+  #an-moves { max-height: none; }
+  #an-move { order: -1; } /* the current move's verdict right under the board, before the summary */
+}
