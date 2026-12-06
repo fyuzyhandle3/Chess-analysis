@@ -11,7 +11,7 @@ const MONTHS = 3; // shortcut: last 3 months of games only, raise it if older hi
 const TCS = ['bullet', 'blitz', 'rapid', 'daily'];
 const DRAWS = new Set(['agreed', 'repetition', 'stalemate', 'insufficient', '50move', 'timevsinsufficient']);
 
-let LANG = localStorage.getItem('lang') || (navigator.language.startsWith('ru') ? 'ru' : 'en');
+let LANG = localStorage.getItem('lang') || 'en'; // English first; a visitor's own choice is remembered
 const t = (k, ...a) => { const v = I18N[LANG][k]; return typeof v === 'function' ? v(...a) : v; };
 
 // ---------- pure helpers (self-checked below) ----------
