@@ -108,6 +108,7 @@ async function load(raw) {
     const nick = parseNick(raw);
     $('#q').value = nick;
     status(t('loading'));
+    scrollTo({ top: 0, behavior: 'smooth' }); // a new dossier always starts at the top, so the loading line is in view
     const [profile, stats, { archives }] = await Promise.all(
       [API + nick, API + nick + '/stats', API + nick + '/games/archives'].map(getJSON));
     const months = await Promise.all(archives.slice(-MONTHS).map(getJSON));
@@ -120,6 +121,7 @@ async function load(raw) {
     $('#dossier').hidden = false;
     renderAll();
     status('');
+    scrollTo(0, 0);
   } catch (e) { status(t('err', I18N[LANG][e.message] ? t(e.message) : e.message)); }
 }
 
