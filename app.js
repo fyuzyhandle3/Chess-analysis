@@ -326,11 +326,14 @@ function renderGames(S) {
 // Stockfish 17.1 lite, single-threaded: needs no COOP/COEP headers. Finds its .wasm next to the .js.
 const engine = new Worker('engine/stockfish-17.1-lite-single-03e3232.js');
 engine.postMessage('setoption name MultiPV value 3');
+engine.postMessage('setoption name Hash value 64'); // default 16 MB is tight for deeper searches
+// drop analyses cached by older engine settings so they don't eat the localStorage quota
+Object.keys(localStorage).filter(k => /^an\d+:/.test(k) && !k.startsWith('an4:')).forEach(k => localStorage.removeItem(k));
 let queue = Promise.resolve();
 const clampCp = v => Math.max(-1000, Math.min(1000, v));
 // Top-3 lines from White's view. score is clamped cp (mate = ±1000); mate keeps "mate in N" for display.
 // Queued so two searches never share the worker.
-const analyse = (fen, depth = 15) => queue = queue.then(() => new Promise(resolve => {
+const analyse = (fen, depth = 18) => queue = queue.then(() => new Promise(resolve => {
   const sign = fen.split(' ')[1] === 'w' ? 1 : -1, lines = [];
   let last = 0;
   engine.onmessage = ({ data }) => {
@@ -389,7 +392,7 @@ async function openGame(d) {
   const c = new Chess(); c.loadPgn(d.g.pgn);
   const hist = c.history({ verbose: true }), r = new Chess(), fens = [r.fen()];
   hist.forEach(m => { r.move(m.san); fens.push(r.fen()); });
-  const key = 'an3:' + d.g.url; // bump the prefix when the engine or eval format changes
+  const key = 'an4:' + d.g.url; // bump the prefix when the engine or eval format changes
   A = { d, hist, fens, evals: JSON.parse(localStorage.getItem(key) || '[]') };
   $('#an-title').innerHTML = titleHtml();
   $('.evalbar').classList.toggle('flip', !d.white);
