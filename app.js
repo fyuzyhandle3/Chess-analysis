@@ -427,19 +427,30 @@ const titleHtml = () => { const g = A.d.g;
   return `${esc(g.white.username)} <span class="small">${g.white.rating}</span> – ${esc(g.black.username)} <span class="small">${g.black.rating}</span>
     <span class="small">· ${t('tc')[A.d.time]} · ${date(A.d.end)}</span>`; };
 
-// Muffled knock on wood, synthesised so there is no audio file to download.
-// Wood = a few unrelated steady pitches that die out fast, the high ones first; a falling pitch would sound like a drum.
-const KNOCK = [[230, .026, 1], [540, .013, .45], [960, .006, .18]]; // [Hz, fade in seconds, loudness]
-let audio;
+// Dull knock on wood, synthesised so there is no audio file to download: a dead low body plus a thump of noise,
+// with the highs cut twice. Long clean pitches ring, a falling pitch sounds like a drum.
+const KNOCK = { hz: 200, fade: .005, cut: 150 }; // body pitch, seconds to die out, highs removed above this
+let audio, knock;
 function moveSound() {
   audio ||= new AudioContext();
   audio.resume();
-  const rate = audio.sampleRate, knock = audio.createBufferSource();
-  knock.buffer = audio.createBuffer(1, rate * .16, rate);
-  knock.buffer.getChannelData(0).forEach((_, k, ch) => { const s = k / rate;
-    ch[k] = .4 * KNOCK.reduce((sum, [hz, fade, vol]) => sum + vol * Math.sin(2 * Math.PI * hz * s) * Math.exp(-s / fade), 0); });
-  knock.connect(audio.destination);
-  knock.start();
+  if (!knock) {
+    const rate = audio.sampleRate, { hz, fade, cut } = KNOCK, a = 1 - Math.exp(-2 * Math.PI * cut / rate);
+    knock = audio.createBuffer(1, rate * .15, rate);
+    const ch = knock.getChannelData(0);
+    let y = 0, z = 0, peak = 0;
+    for (let k = 0; k < ch.length; k++) {
+      const s = k / rate, w = 2 * Math.PI * hz * s;
+      const x = (Math.sin(w) + .5 * Math.sin(2.3 * w)) * Math.exp(-s / fade) + Math.sin(k * 12.9898) * 43758.5453 % 1 * Math.exp(-s / fade * 2);
+      y += a * (x - y); z += a * (y - z); // two gentle low-pass steps
+      peak = Math.max(peak, Math.abs(ch[k] = z));
+    }
+    for (let k = 0; k < ch.length; k++) ch[k] *= .5 / peak;
+  }
+  const n = audio.createBufferSource();
+  n.buffer = knock;
+  n.connect(audio.destination);
+  n.start();
 }
 
 function show(i, quiet) {
