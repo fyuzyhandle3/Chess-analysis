@@ -135,6 +135,8 @@ body::after {
   100% { transform: translate(3%, -2%) scale(1.04); }
 }
 @keyframes pan { to { transform: translate(120px, 120px); } }
+/* behind the dossier every moving frame would re-blur all the glass panels, so the motion is for the landing only */
+body:not(.landing)::before, body:not(.landing)::after { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) { body::before, body::after { animation: none; } }
 
 .profile { display: flex; gap: 24px; align-items: center; padding: 24px; margin-top: 8px; border-radius: var(--r); }
@@ -206,7 +208,9 @@ td.n, th.n { text-align: right; font-family: var(--mono); font-size: 13px; }
 .h2h-form input { font: 14px var(--sans); padding: 6px 10px; border: 1px solid var(--glass-border); border-radius: 10px; background: var(--glass-strong); color: var(--ink); width: 200px; }
 
 /* ---------- analysis ---------- */
-dialog { color: var(--ink); padding: 0; width: min(1180px, 96vw); max-height: 94vh; border-radius: 24px; background: var(--glass-strong); overflow: hidden; }
+/* fixed height: the text on the right changes with every move, and a dialog sized by it would shift the arrows under the mouse.
+   --b = board side; shrinks on low screens so the arrows stay visible */
+dialog { --b: clamp(340px, 94vh - 276px, 488px); color: var(--ink); padding: 0; width: min(1180px, 96vw); height: min(94vh, 980px); max-height: 94vh; border-radius: 24px; background: var(--glass-strong); overflow: hidden; }
 dialog[open] { display: flex; flex-direction: column; }
 dialog::backdrop { background: rgba(0, 0, 0, .5); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
 .an-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--rule); }
@@ -215,13 +219,13 @@ dialog::backdrop { background: rgba(0, 0, 0, .5); -webkit-backdrop-filter: blur(
 /* only the right column scrolls, so the board never moves */
 .an-right { overflow-y: auto; padding-right: 4px; }
 @media (max-height: 720px) { .an-body { overflow: auto; } }
-.an-left { flex: none; width: 520px; }
+.an-left { flex: none; width: calc(max(var(--b), 372px) + 32px); }
 .an-boardrow { display: flex; gap: 10px; }
-.evalbar { position: relative; width: 22px; height: 488px; background: #1a1d26; border-radius: 8px; overflow: hidden; display: flex; flex-direction: column-reverse; flex: none; }
+.evalbar { position: relative; width: 22px; height: var(--b); background: #1a1d26; border-radius: 8px; overflow: hidden; display: flex; flex-direction: column-reverse; flex: none; }
 .evalbar.flip { flex-direction: column; }
 #eb { background: #f4f5f8; transition: height .3s; }
 #eb-txt { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%) rotate(-90deg); font: 600 10px var(--mono); color: #8a8f9c; text-align: center; white-space: nowrap; }
-.board-wrap { position: relative; width: 488px; height: 488px; flex: none; }
+.board-wrap { position: relative; width: var(--b); height: var(--b); flex: none; }
 .board { width: 100%; height: 100%; border-radius: 10px; overflow: hidden; }
 .board cg-board { background-color: var(--sq-light); background-image: conic-gradient(var(--sq-dark) 0 25%, var(--sq-light) 0 50%, var(--sq-dark) 0 75%, var(--sq-light) 0); background-size: 25% 25%; }
 .sq-icon { position: absolute; z-index: 5; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font: 700 12px var(--sans); color: #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, .35); border: 2px solid #fff; pointer-events: none; }
@@ -270,6 +274,12 @@ dialog::backdrop { background: rgba(0, 0, 0, .5); -webkit-backdrop-filter: blur(
 .mv.cur { background: var(--accent); color: var(--accent-ink); }
 .mv .badge { width: 16px; height: 16px; font-size: 8px; vertical-align: 0; }
 
+@media (min-width: 1001px) {
+  .an-right .sub { flex: none; }
+  .an-right .sub:last-child { flex: 1 0 160px; min-height: 0; display: flex; flex-direction: column; }
+  #an-moves { flex: 1 1 0; max-height: none; }
+  #an-move { min-height: 164px; } #an-lines { min-height: 165px; } /* tallest content, so the cards stay put too */
+}
 @media (max-width: 1000px) {
   .an-body { flex-wrap: wrap; overflow: auto; }
   .an-right { overflow: visible; }
@@ -279,8 +289,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .5); -webkit-backdrop-filter: blur(
   .top { margin: 8px; }
   main { padding: 0 8px 40px; }
   .grid { grid-template-columns: 1fr; }
-  .board-wrap { width: min(488px, calc(96vw - 80px)); height: min(488px, calc(96vw - 80px)); }
-  .evalbar { height: min(488px, calc(96vw - 80px)); }
+  dialog { --b: min(488px, calc(96vw - 80px)); }
   .handle { font-size: 32px; }
   #empty h1 { font-size: 40px; }
   .hero-search button { padding: 0 16px; }
@@ -329,15 +338,14 @@ dialog::backdrop { background: rgba(0, 0, 0, .5); -webkit-backdrop-filter: blur(
   .h2h-form input { width: auto; flex: 1; min-width: 0; font-size: 16px; }
 
   /* review fills the screen; the board takes the full width */
-  dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; border: 0; }
+  dialog { --b: calc(100vw - 42px); width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; border: 0; }
   .an-head { padding: 10px 12px; }
   .an-head h3 { font-size: 14px; }
   .an-body { padding: 10px 12px 24px; gap: 12px; }
   .an-left, .an-right { min-width: 0; width: 100%; }
   .an-boardrow { gap: 6px; }
-  .evalbar { width: 12px; height: calc(100vw - 42px); border-radius: 6px; }
+  .evalbar { width: 12px; border-radius: 6px; }
   #eb-txt { display: none; }
-  .board-wrap { width: calc(100vw - 42px); height: calc(100vw - 42px); }
   .sq-icon { width: 20px; height: 20px; font-size: 10px; }
   .an-nav, #an-graph, .hint { margin-left: 0; }
   #an-graph { width: 100%; height: 64px; }

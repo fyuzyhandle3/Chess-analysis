@@ -1,5 +1,3 @@
-import { Chess } from 'https://cdn.jsdelivr.net/npm/chess.js@1.0.0/+esm';
-import { Chessground } from 'https://cdn.jsdelivr.net/npm/chessground@9.2.1/+esm';
 import { I18N } from './i18n.js';
 
 const $ = s => document.querySelector(s);
@@ -324,19 +322,24 @@ function renderGames(S) {
 // ---------- engine + analysis ----------
 
 // Stockfish 17.1 lite, single-threaded: needs no COOP/COEP headers. Finds its .wasm next to the .js.
-const engine = new Worker('engine/stockfish-17.1-lite-single-03e3232.js');
-engine.postMessage('setoption name MultiPV value 3');
-engine.postMessage('setoption name Hash value 64'); // default 16 MB is tight for deeper searches
+// Several workers share one game; started on the first review, so other visitors don't download the 7 MB engine.
+let engines;
+const startEngines = () => engines ||= Array.from({ length: Math.max(1, Math.min(4, navigator.hardwareConcurrency >> 1)) }, () => {
+  const w = new Worker('engine/stockfish-17.1-lite-single-03e3232.js');
+  w.postMessage('setoption name MultiPV value 3');
+  w.postMessage('setoption name Hash value 32'); // per worker; default 16 MB is tight for deeper searches
+  return { w, queue: Promise.resolve() };
+});
+let Chess, Chessground; // loaded together with the first review
 // drop analyses cached by older engine settings so they don't eat the localStorage quota
 Object.keys(localStorage).filter(k => /^an\d+:/.test(k) && !k.startsWith('an4:')).forEach(k => localStorage.removeItem(k));
-let queue = Promise.resolve();
 const clampCp = v => Math.max(-1000, Math.min(1000, v));
 // Top-3 lines from White's view. score is clamped cp (mate = ±1000); mate keeps "mate in N" for display.
-// Queued so two searches never share the worker.
-const analyse = (fen, depth = 18) => queue = queue.then(() => new Promise(resolve => {
+// Queued per worker so two searches never share it.
+const analyse = (eng, fen, depth = 18) => eng.queue = eng.queue.then(() => new Promise(resolve => {
   const sign = fen.split(' ')[1] === 'w' ? 1 : -1, lines = [];
   let last = 0;
-  engine.onmessage = ({ data }) => {
+  eng.w.onmessage = ({ data }) => {
     const s = data.match(/score (cp|mate) (-?\d+)/);
     if (s) last = s[1] === 'cp' ? clampCp(+s[2]) : (+s[2] > 0 ? 1000 : -1000);
     const m = data.match(/ multipv (\d+) .*?score (cp|mate) (-?\d+).*? pv (.+)/);
@@ -350,8 +353,8 @@ const analyse = (fen, depth = 18) => queue = queue.then(() => new Promise(resolv
       resolve({ score: ls[0]?.score ?? sign * last, lines: ls }); // no lines = game over (mate 0 / stalemate)
     }
   };
-  engine.postMessage('position fen ' + fen);
-  engine.postMessage('go depth ' + depth);
+  eng.w.postMessage('position fen ' + fen);
+  eng.w.postMessage('go depth ' + depth);
 }));
 
 // Win chance in % for White from a White-view centipawn score (lichess formula).
@@ -381,7 +384,7 @@ function judge(k) {
   if (!a || !b) return null;
   const white = k % 2 === 0, w0 = winPct(a.score), w1 = winPct(b.score);
   const before = white ? w0 : 100 - w0, after = white ? w1 : 100 - w1, drop = before - after;
-  const cls = a.lines[0]?.pv[0] === uciOf(A.hist[k]) ? 'best'
+  const cls = A.hist[k].san.endsWith('#') || a.lines[0]?.pv[0] === uciOf(A.hist[k]) ? 'best' // any mate is best, even if the engine saw another one
     : drop >= 15 ? 'blunder' : drop >= 10 ? 'mistake' : drop >= 5 ? 'inaccuracy' : 'good';
   return { cls, before, after, acc: moveAcc(drop), white };
 }
@@ -389,34 +392,65 @@ const badge = (cls, big) => `<span class="badge c-${cls}${big ? ' big' : ''}" ti
 
 async function openGame(d) {
   const tk = ++token;
+  try {
+    [{ Chess }, { Chessground }] = await Promise.all([
+      import('https://cdn.jsdelivr.net/npm/chess.js@1.0.0/+esm'), import('https://cdn.jsdelivr.net/npm/chessground@9.2.1/+esm')]);
+  } catch { status(t('err', t('netErr'))); scrollTo(0, 0); return; }
+  if (tk !== token) return; // another game was clicked while loading
   const c = new Chess(); c.loadPgn(d.g.pgn);
   const hist = c.history({ verbose: true }), r = new Chess(), fens = [r.fen()];
   hist.forEach(m => { r.move(m.san); fens.push(r.fen()); });
   const key = 'an4:' + d.g.url; // bump the prefix when the engine or eval format changes
-  A = { d, hist, fens, evals: JSON.parse(localStorage.getItem(key) || '[]') };
+  const evals = JSON.parse(localStorage.getItem(key) || '[]');
+  A = { d, hist, fens, evals };
+  cur = 0;
   $('#an-title').innerHTML = titleHtml();
   $('.evalbar').classList.toggle('flip', !d.white);
   $('#an').showModal();
   cg ||= Chessground($('#cg'), { viewOnly: true, coordinates: true, animation: { duration: 160 } });
   show(0);
-  for (let i = 0; i < fens.length; i++) {
-    if (A.evals[i]) continue;
-    const e = await analyse(fens[i]);
-    if (tk !== token) return; // user opened another game or closed the dialog
-    A.evals[i] = e;
-    show(cur, true);
-  }
-  try { localStorage.setItem(key, JSON.stringify(A.evals)); } catch { /* storage full: analysis just won't be cached */ }
-  show(cur);
+  let next = 0;
+  const todo = fens.map((_, i) => i).filter(i => !evals[i]);
+  if (!todo.length) return;
+  await Promise.all(startEngines().map(async eng => {
+    while (tk === token && next < todo.length) { // token changes when the user opens another game or closes the dialog
+      const i = todo[next++];
+      evals[i] = await analyse(eng, fens[i]);
+      if (tk === token) show(cur, true);
+    }
+  }));
+  // saved even when closed halfway: the next opening continues from here
+  try { localStorage.setItem(key, JSON.stringify(evals)); } catch { /* storage full: analysis just won't be cached */ }
 }
 
 const titleHtml = () => { const g = A.d.g;
   return `${esc(g.white.username)} <span class="small">${g.white.rating}</span> – ${esc(g.black.username)} <span class="small">${g.black.rating}</span>
     <span class="small">· ${t('tc')[A.d.time]} · ${date(A.d.end)}</span>`; };
 
+// Soft wooden "tock", synthesised so there is no audio file to download: a short falling sine plus a muffled click.
+let audio;
+function moveSound() {
+  audio ||= new AudioContext();
+  audio.resume();
+  const at = audio.currentTime, out = audio.createGain(), osc = audio.createOscillator();
+  out.gain.setValueAtTime(0, at);
+  out.gain.linearRampToValueAtTime(.35, at + .004);
+  out.gain.exponentialRampToValueAtTime(.001, at + .12);
+  osc.frequency.setValueAtTime(320, at);
+  osc.frequency.exponentialRampToValueAtTime(150, at + .06);
+  const noise = audio.createBufferSource(), low = audio.createBiquadFilter();
+  noise.buffer = audio.createBuffer(1, audio.sampleRate * .02, audio.sampleRate);
+  noise.buffer.getChannelData(0).forEach((_, k, ch) => ch[k] = (Math.random() * 2 - 1) * (1 - k / ch.length));
+  low.type = 'lowpass'; low.frequency.value = 1400;
+  osc.connect(out); noise.connect(low).connect(out); out.connect(audio.destination);
+  osc.start(at); osc.stop(at + .13); noise.start(at);
+}
+
 function show(i, quiet) {
   if (!quiet) pick = -1;
+  const was = cur;
   cur = Math.max(0, Math.min(A.fens.length - 1, i));
+  if (cur !== was) moveSound();
   const fen = A.fens[cur], e = A.evals[cur], m = A.hist[cur - 1], j = cur ? judge(cur - 1) : null;
   const done = A.evals.filter(Boolean).length;
 
