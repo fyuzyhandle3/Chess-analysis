@@ -427,23 +427,19 @@ const titleHtml = () => { const g = A.d.g;
   return `${esc(g.white.username)} <span class="small">${g.white.rating}</span> – ${esc(g.black.username)} <span class="small">${g.black.rating}</span>
     <span class="small">· ${t('tc')[A.d.time]} · ${date(A.d.end)}</span>`; };
 
-// Soft wooden "tock", synthesised so there is no audio file to download: a short falling sine plus a muffled click.
+// Muffled knock on wood, synthesised so there is no audio file to download.
+// Wood = a few unrelated steady pitches that die out fast, the high ones first; a falling pitch would sound like a drum.
+const KNOCK = [[230, .026, 1], [540, .013, .45], [960, .006, .18]]; // [Hz, fade in seconds, loudness]
 let audio;
 function moveSound() {
   audio ||= new AudioContext();
   audio.resume();
-  const at = audio.currentTime, out = audio.createGain(), osc = audio.createOscillator();
-  out.gain.setValueAtTime(0, at);
-  out.gain.linearRampToValueAtTime(.35, at + .004);
-  out.gain.exponentialRampToValueAtTime(.001, at + .12);
-  osc.frequency.setValueAtTime(320, at);
-  osc.frequency.exponentialRampToValueAtTime(150, at + .06);
-  const noise = audio.createBufferSource(), low = audio.createBiquadFilter();
-  noise.buffer = audio.createBuffer(1, audio.sampleRate * .02, audio.sampleRate);
-  noise.buffer.getChannelData(0).forEach((_, k, ch) => ch[k] = (Math.random() * 2 - 1) * (1 - k / ch.length));
-  low.type = 'lowpass'; low.frequency.value = 1400;
-  osc.connect(out); noise.connect(low).connect(out); out.connect(audio.destination);
-  osc.start(at); osc.stop(at + .13); noise.start(at);
+  const rate = audio.sampleRate, knock = audio.createBufferSource();
+  knock.buffer = audio.createBuffer(1, rate * .16, rate);
+  knock.buffer.getChannelData(0).forEach((_, k, ch) => { const s = k / rate;
+    ch[k] = .4 * KNOCK.reduce((sum, [hz, fade, vol]) => sum + vol * Math.sin(2 * Math.PI * hz * s) * Math.exp(-s / fade), 0); });
+  knock.connect(audio.destination);
+  knock.start();
 }
 
 function show(i, quiet) {
